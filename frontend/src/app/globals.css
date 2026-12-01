@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+:root {
+  --bg-main: #090909;
+  --bg-sidebar: #101010;
+  --bg-card: #171717;
+  --bg-secondary: #202020;
+  --border-subtle: #292929;
+  --text-primary: #F5F5F5;
+  --text-secondary: #999999;
+  --accent: #8b5cf6;
+  --accent-hover: #7c3aed;
+}
+
+body {
+  background-color: #090909;
+  color: #F5F5F5;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #090909;
+}
+::-webkit-scrollbar-thumb {
+  background: #292929;
+  border-radius: 9999px;
+}
+
+@keyframes subPop {
+  0% { transform: scale(0.75); opacity: 0.4; }
+  65% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes subFade {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes subSlideUp {
+  0% { transform: translateY(14px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+.animate-sub-pop { animation: subPop 190ms ease-out; }
+.animate-sub-fade { animation: subFade 220ms ease-out; }
+.animate-sub-slide { animation: subSlideUp 200ms ease-out; }

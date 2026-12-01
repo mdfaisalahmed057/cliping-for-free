@@ -1,0 +1,20 @@
+#!/bin/sh
+# Repository pre-commit hook. Enable once with:
+#   git config core.hooksPath .githooks
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+
+if command -v python >/dev/null 2>&1; then
+  PY=python
+elif command -v python3 >/dev/null 2>&1; then
+  PY=python3
+elif [ -x "backend/.venv/Scripts/python.exe" ]; then
+  PY="backend/.venv/Scripts/python.exe"
+elif [ -x "backend/.venv/bin/python" ]; then
+  PY="backend/.venv/bin/python"
+else
+  echo "pre-commit: python not found; install Python and retry" >&2
+  exit 1
+fi
+
+exec "$PY" scripts/check_secrets.py --staged

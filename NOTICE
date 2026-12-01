@@ -1,0 +1,47 @@
+# NOTICE
+
+**Clipping Studio** is a modified version of **SupoClip**.
+
+> Based on SupoClip. [Original repository](https://github.com/FujiwaraChoki/supoclip) · [Official website](https://www.supoclip.com/)
+
+SupoClip is Copyright Shiori LLC and is distributed under the **SupoClip
+Noncommercial Source License v1.1**, reproduced in [`LICENSE`](LICENSE).
+This repository is a noncommercial fork: it adds a standalone multi-tenant
+publishing engine, an X/Twitter adapter, local studio storage, and UI changes.
+
+Individual creators may self-host and monetize clips for their own channels as
+described in Section 3 of the license. Companies, agencies, client work, paid
+hosting, or any other commercial use require prior written permission from
+Shiori LLC (support@supoclip.com).
+
+## Original contributions
+
+The standalone publishing engine, X/Twitter adapter, and other new code in this
+repository are contributed by the Clipping Studio authors. They are made
+available under the same SupoClip Noncommercial Source License terms so the
+combined work can be shared as a whole. Only Shiori LLC can grant commercial
+permission for the SupoClip-derived material.
+
+## Third-party components
+
+These are governed by their own licenses, not by the license above:
+
+| Component | License | Location / notes |
+| --- | --- | --- |
+| YuNet face detection model | MIT (c) 2020 Shiqi Yu | `backend/app/video/media/models/LICENSE-yunet` |
+| PP-HumanSeg segmentation model | Apache-2.0 (c) 2021 PaddlePaddle Authors | `backend/app/video/media/models/LICENSE-pphumanseg` |
+| Bundled subtitle fonts | Mostly SIL Open Font License; see sources | `backend/app/video/fonts/SOURCES.md` and `README.md` |
+| THE BOLD FONT (Free Version) | Free version by Sven Pels | See caveat below |
+| Next.js, React, Tailwind CSS, lucide-react | MIT / ISC | `frontend/package-lock.json` |
+| FastAPI, SQLAlchemy, Pydantic, OpenCV, yt-dlp, FFmpeg bindings, etc. | Their respective licenses | `backend/requirements.txt` |
+
+### Font caveat
+
+`backend/app/video/fonts/THEBOLDFONT.ttf` is the **free version** of
+[THE BOLD FONT](https://www.the-bold-font.com/) by Sven Pels. The author
+describes the free version as suited to personal use and experimentation, and
+some third-party font sites label it "100% free". Redistribution terms are not
+stated unambiguously in the font metadata. Before publishing a public mirror or
+commercial build, verify the current license with the author or replace this
+font with an OFL-licensed equivalent. The rest of the bundled fonts are Google
+Fonts (OFL) and are documented in `SOURCES.md`.

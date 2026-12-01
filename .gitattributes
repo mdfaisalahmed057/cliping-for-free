@@ -1,0 +1,36 @@
+# Normalize line endings in the repository so Windows, macOS and Linux agree.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF so they run in legacy shells too.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets — never diff or convert these.
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.onnx binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.mp4 binary
+*.mov binary
+*.mkv binary
+*.webm binary
+*.zip binary
+*.gz binary
+
+# Keep lockfile diffs readable in code review.
+package-lock.json linguist-generated=true
+pnpm-lock.yaml linguist-generated=true
+yarn.lock linguist-generated=true
+
+# Vendored third-party binaries keep their upstream origin.
+backend/app/video/fonts/** linguist-vendored
+backend/app/video/media/models/** linguist-vendored

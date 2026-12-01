@@ -1,0 +1,166 @@
+# =============================================================================
+# Clipping Studio — root .gitignore
+# Keep secrets, local databases, generated media and machine-specific state out
+# of Git. Never commit a real .env file.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Secrets & environment files
+# -----------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+*.keystore
+*.jks
+secrets/
+.secrets/
+credentials.json
+client_secret*.json
+service-account*.json
+token.json
+*tokens*.json
+
+# -----------------------------------------------------------------------------
+# Local application state (DBs, OAuth tokens, uploads, clips, caches)
+# -----------------------------------------------------------------------------
+/storage/
+/backend/storage/
+/storage_test/
+/local_clips/
+/clipping.db
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Generated video/audio/subtitle output (keep bundled fonts/images!)
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.webm
+*.flv
+*.m2ts
+*.m3u8
+*.wav
+*.mp3
+*.m4a
+*.aac
+*.flac
+*.ogg
+*.ass
+*.srt
+*.vtt
+
+# -----------------------------------------------------------------------------
+# Python
+# -----------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.pyd
+.Python
+.venv/
+venv/
+env/
+ENV/
+.python-version
+build/
+dist/
+develop-eggs/
+eggs/
+.eggs/
+sdist/
+wheels/
+*.egg-info/
+*.egg
+.installed.cfg
+pip-wheel-metadata/
+pip-log.txt
+
+# Python tooling caches
+.pytest_cache/
+.mypy_cache/
+.pyre/
+.pytype/
+.ruff_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.tox/
+.nox/
+.benchmarks/
+
+# -----------------------------------------------------------------------------
+# Node / Next.js / frontend
+# -----------------------------------------------------------------------------
+node_modules/
+.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+.next/
+out/
+.turbo/
+.vercel/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.next-env.d.ts.tmp
+
+# -----------------------------------------------------------------------------
+# Logs & diagnostics
+# -----------------------------------------------------------------------------
+*.log
+logs/
+*.pid
+*.stackdump
+core
+core.*
+
+# -----------------------------------------------------------------------------
+# Editors & OS files
+# -----------------------------------------------------------------------------
+.vscode/
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# -----------------------------------------------------------------------------
+# Local agent/session scratch space
+# -----------------------------------------------------------------------------
+.opencode/
+*.local
+*.bak
+*.orig
+*.rej
