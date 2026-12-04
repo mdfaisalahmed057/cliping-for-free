@@ -1,16 +1,16 @@
 @import "tailwindcss";
 
 :root {
-  --bg-main: #090909;
-  --bg-sidebar: #101012;
-  --bg-card: #141416;
-  --bg-secondary: #1c1c1f;
+  --bg-main: #060707;
+  --bg-sidebar: #0b0d0c;
+  --bg-card: #111413;
+  --bg-secondary: #181c1a;
   --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-hover: rgba(255, 255, 255, 0.16);
+  --border-hover: rgba(16, 185, 129, 0.28);
   --text-primary: #f5f5f7;
-  --text-secondary: #9a9aa2;
-  --accent: #8b5cf6;
-  --accent-hover: #7c3aed;
+  --text-secondary: #9aa39e;
+  --accent: #10b981;
+  --accent-hover: #059669;
 }
 
 html {

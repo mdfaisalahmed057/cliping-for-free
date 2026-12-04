@@ -82,14 +82,14 @@ export default function DashboardPage() {
         <div className="flex items-center gap-3">
           <Link
             href="/publish"
-            className="px-4 py-2.5 rounded-xl bg-[#141416] hover:bg-[#1C1C1F] border border-white/[0.08] hover:border-white/[0.14] text-sm font-medium text-[#F5F5F7] flex items-center gap-2 transition"
+            className="px-4 py-2.5 rounded-xl bg-[#111413] hover:bg-[#171B19] border border-white/[0.08] hover:border-white/[0.14] text-sm font-medium text-[#F5F5F7] flex items-center gap-2 transition"
           >
-            <Send className="w-4 h-4 text-violet-400" />
+            <Send className="w-4 h-4 text-emerald-400" />
             Publishing Studio
           </Link>
           <Link
             href="/create"
-            className="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-sm font-medium text-white flex items-center gap-2 transition shadow-lg shadow-violet-600/20"
+            className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-sm font-semibold text-black flex items-center gap-2 transition shadow-lg shadow-emerald-500/20"
           >
             <PlusCircle className="w-4 h-4" />
             Create New Clips
@@ -98,49 +98,50 @@ export default function DashboardPage() {
       </div>
 
       {/* Studio Hero Banner with Top Show Curve + Preview Image */}
-      <div className="relative rounded-2xl bg-[#111113] border border-white/[0.08] overflow-hidden p-5 sm:p-6">
+      <div className="relative rounded-2xl bg-[#0D0F0E] border border-white/[0.08] overflow-hidden p-5 sm:p-6">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[620px] h-[220px] rounded-full opacity-45 blur-[80px]"
+          className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[620px] h-[220px] rounded-full opacity-40 blur-[80px]"
           style={{
             background:
-              "radial-gradient(circle, rgba(139,92,246,0.35) 0%, transparent 70%)",
+              "radial-gradient(circle, rgba(16,185,129,0.3) 0%, transparent 70%)",
           }}
         />
         <svg
           aria-hidden="true"
           viewBox="0 0 800 120"
           fill="none"
-          className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-3xl opacity-60"
+          className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-3xl opacity-65"
         >
           <path
             d="M0 110 C 200 15, 600 15, 800 110"
-            stroke="rgba(167,139,250,0.4)"
+            stroke="rgba(52,211,153,0.45)"
             strokeWidth="1.25"
           />
         </svg>
 
         <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
           <div className="lg:col-span-7 space-y-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-violet-500/10 border border-violet-500/25 text-[11px] font-mono text-violet-300">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[11px] font-mono text-emerald-300">
               OS Local Studio
             </span>
             <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-[#F5F5F7]">
-              Ready to turn long-form footage into 9:16 vertical clips
+              Ready to turn long-form footage into{" "}
+              <span className="text-emerald-400">9:16 vertical clips</span>
             </h2>
-            <p className="text-xs sm:text-sm text-[#9A9AA2] max-w-xl">
+            <p className="text-xs sm:text-sm text-[#9AA39E] max-w-xl">
               Upload local files, paste URLs, or capture live streams — all processing,
               captions, and OAuth tokens stay on your machine.
             </p>
           </div>
           <div className="lg:col-span-5">
-            <div className="relative rounded-xl overflow-hidden border border-white/[0.1] aspect-[16/9] bg-[#090909]">
+            <div className="relative rounded-xl overflow-hidden border border-white/[0.1] aspect-[16/9] bg-[#060707]">
               <img
                 src="/hero-studio.jpg"
                 alt="Clipping Studio preview"
-                className="w-full h-full object-cover opacity-90"
+                className="w-full h-full object-cover opacity-95"
               />
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#090909]/80 to-transparent" />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#060707]/85 to-transparent" />
             </div>
           </div>
         </div>
@@ -155,18 +156,18 @@ export default function DashboardPage() {
           <Link
             key={item.step}
             href={item.href}
-            className="p-4 rounded-2xl bg-[#141416] hover:bg-[#19191C] border border-white/[0.08] hover:border-violet-500/35 transition flex items-center justify-between gap-3.5 group"
+            className="p-4 rounded-2xl bg-[#0D0F0E] hover:bg-[#131715] border border-white/[0.08] hover:border-emerald-500/35 transition flex items-center justify-between gap-3.5 group"
           >
             <div className="flex items-center gap-3.5 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-violet-600/15 border border-violet-500/25 text-violet-300 font-mono text-xs font-semibold flex items-center justify-center shrink-0 group-hover:bg-violet-600 group-hover:text-white transition">
+              <span className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 text-emerald-300 font-mono text-xs font-semibold flex items-center justify-center shrink-0 group-hover:bg-emerald-500 group-hover:text-black transition">
                 {item.step}
               </span>
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-[#F5F5F7]">{item.title}</div>
-                <div className="text-xs text-[#9A9AA2] truncate">{item.desc}</div>
+                <div className="text-xs text-[#9AA39E] truncate">{item.desc}</div>
               </div>
             </div>
-            <ArrowUpRight className="w-4 h-4 text-[#666670] group-hover:text-violet-300 shrink-0 transition" />
+            <ArrowUpRight className="w-4 h-4 text-[#666E6A] group-hover:text-emerald-300 shrink-0 transition" />
           </Link>
         ))}
       </div>
@@ -183,13 +184,13 @@ export default function DashboardPage() {
           return (
             <div
               key={s.label}
-              className="bg-[#141416] border border-white/[0.08] rounded-2xl p-5 hover:border-white/[0.14] transition"
+              className="bg-[#0D0F0E] border border-white/[0.08] rounded-2xl p-5 hover:border-emerald-500/25 transition"
             >
-              <div className="flex items-center justify-between text-[#9A9AA2] mb-3">
+              <div className="flex items-center justify-between text-[#9AA39E] mb-3">
                 <span className="text-[11px] font-medium uppercase tracking-wider">
                   {s.label}
                 </span>
-                <Icon className="w-4 h-4 text-violet-400" />
+                <Icon className="w-4 h-4 text-emerald-400" />
               </div>
               <div className="text-3xl font-semibold tracking-tight tabular-nums text-[#F5F5F7]">
                 {s.value}

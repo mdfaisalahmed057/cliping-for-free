@@ -120,14 +120,14 @@ export default function StudioShell({ children }: { children: React.ReactNode })
           href="/"
           className="p-5 border-b border-white/[0.08] flex items-center gap-2.5 hover:bg-white/[0.02] transition"
         >
-          <div className="w-8 h-8 rounded-lg bg-violet-600/20 border border-violet-500/30 flex items-center justify-center text-violet-400">
+          <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-400">
             <Sparkles className="w-4 h-4" />
           </div>
           <div>
             <div className="text-sm font-semibold tracking-tight text-[#F5F5F7]">
-              Clipping Studio
+              Clipping <span className="text-emerald-400">Studio</span>
             </div>
-            <div className="text-[11px] text-[#9A9AA2]">AI Video & Publishing</div>
+            <div className="text-[11px] text-[#9AA39E]">AI Video & Publishing</div>
           </div>
         </Link>
 
@@ -146,8 +146,8 @@ export default function StudioShell({ children }: { children: React.ReactNode })
                     href={item.href}
                     className={`flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition whitespace-nowrap ${
                       active
-                        ? "bg-violet-600/15 text-violet-300 border border-violet-500/25 shadow-sm"
-                        : "text-[#9A9AA2] hover:text-[#F5F5F7] hover:bg-[#17171A] border border-transparent"
+                        ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shadow-sm"
+                        : "text-[#9AA39E] hover:text-[#F5F5F7] hover:bg-[#141816] border border-transparent"
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />

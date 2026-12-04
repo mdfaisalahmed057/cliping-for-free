@@ -18,8 +18,8 @@ export function BorderBeam({
   size = 220,
   duration = 10,
   borderWidth = 1.5,
-  colorFrom = "#8b5cf6",
-  colorTo = "#38bdf8",
+  colorFrom = "#10b981",
+  colorTo = "#f5f5f7",
   delay = 0,
 }: BorderBeamProps) {
   return (
