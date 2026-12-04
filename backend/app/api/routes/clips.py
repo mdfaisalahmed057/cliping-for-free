@@ -32,6 +32,7 @@ def _serialize_clip(c: Clip) -> dict:
         "virality_score": c.virality_score,
         "hook_title": c.hook_title,
         "reasoning": c.reasoning,
+        "transcript_text": c.transcript_text,
         "has_thumbnail": bool(c.thumbnail_path and Path(c.thumbnail_path).is_file()),
         "created_at": c.created_at.isoformat(),
     }

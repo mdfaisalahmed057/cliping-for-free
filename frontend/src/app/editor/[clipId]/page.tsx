@@ -77,6 +77,121 @@ function pickDefaultBgm(clip: any, musicList: AudioAsset[]): AudioAsset | null {
   );
 }
 
+function generateTranscriptSfxCues(
+  transcript: string,
+  duration: number,
+  sfxList: AudioAsset[]
+): SfxCueState[] {
+  if (!sfxList.length || duration <= 1) return [];
+
+  const findSfx = (patterns: string[], fallbackIdx = 0): AudioAsset => {
+    for (const pat of patterns) {
+      const hit = sfxList.find(
+        (s) =>
+          s.filename.toLowerCase().includes(pat) ||
+          s.label.toLowerCase().includes(pat) ||
+          s.category.toLowerCase().includes(pat)
+      );
+      if (hit) return hit;
+    }
+    return sfxList[fallbackIdx % sfxList.length];
+  };
+
+  const clean = transcript.trim();
+  // Split into clauses/sentences, or word windows if no punctuation
+  let segments = clean
+    .split(/(?<=[.!?])\s+|\s*[,;—–]\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (segments.length < 3 && clean) {
+    const words = clean.split(/\s+/);
+    segments = [];
+    const chunkSize = Math.max(3, Math.ceil(words.length / Math.min(6, Math.max(3, Math.round(duration / 4)))));
+    for (let i = 0; i < words.length; i += chunkSize) {
+      segments.push(words.slice(i, i + chunkSize).join(" "));
+    }
+  }
+
+  if (!segments.length) {
+    segments = ["Opening hook", "Key point", "Payoff"];
+  }
+
+  const maxCues = Math.min(7, Math.max(3, Math.floor(duration / 3.2)));
+  const minGap = Math.max(1.8, duration / (maxCues + 1));
+  const cues: SfxCueState[] = [];
+  let lastTime = -minGap;
+
+  segments.forEach((seg, idx) => {
+    if (cues.length >= maxCues) return;
+    const lower = seg.toLowerCase();
+    const approxTime = Number(
+      Math.max(0.25, Math.min(duration - 0.6, (idx / Math.max(1, segments.length)) * duration)).toFixed(2)
+    );
+    if (approxTime - lastTime < minGap) return;
+
+    let chosen: AudioAsset | null = null;
+    let vol = 0.78;
+
+    if (idx === 0 || /\b(secret|crazy|insane|never|stop|wait|listen|warning|shocking)\b/.test(lower)) {
+      chosen = findSfx(["impact", "boom", "riser"], 0);
+      vol = 0.85;
+    } else if (/\?|\b(why|how|truth|actually|realize|key|important|remember)\b/.test(lower)) {
+      chosen = findSfx(["ding", "alert", "chime"], 1);
+      vol = 0.75;
+    } else if (/\b(but|however|then|next|suddenly|meanwhile|finally|now)\b/.test(lower)) {
+      chosen = findSfx(["whoosh", "transition", "swoosh"], 2);
+      vol = 0.8;
+    } else if (/\d+|%|\b(percent|million|billion|ai|code|fast|quick|hack|tool)\b/.test(lower)) {
+      chosen = findSfx(["zap", "glitch", "pop", "ui"], 3);
+      vol = 0.72;
+    } else if (/\b(win|best|success|growth|amazing|easy|done|result|ship)\b/.test(lower)) {
+      chosen = findSfx(["success", "chime", "ding"], 4);
+      vol = 0.78;
+    } else if (idx === segments.length - 1 || cues.length === 0) {
+      chosen = findSfx(["pop", "shutter", "whoosh"], cues.length);
+      vol = 0.7;
+    }
+
+    if (chosen) {
+      cues.push({
+        id: crypto.randomUUID(),
+        filename: chosen.filename,
+        label: chosen.label,
+        source: chosen.source,
+        time_seconds: approxTime,
+        volume: vol,
+      });
+      lastTime = approxTime;
+    }
+  });
+
+  // Ensure at least 3 varied cues if transcript was sparse
+  if (cues.length < 3 && duration >= 4) {
+    const anchors = [0.3, Number((duration * 0.45).toFixed(2)), Number((duration * 0.8).toFixed(2))];
+    const fallbacks = [
+      findSfx(["impact", "boom"], 0),
+      findSfx(["whoosh", "transition"], 1),
+      findSfx(["success", "ding", "pop"], 2),
+    ];
+    anchors.forEach((t, i) => {
+      if (cues.length < 3 && !cues.some((c) => Math.abs(c.time_seconds - t) < 1.5)) {
+        const asset = fallbacks[i];
+        cues.push({
+          id: crypto.randomUUID(),
+          filename: asset.filename,
+          label: asset.label,
+          source: asset.source,
+          time_seconds: t,
+          volume: 0.78,
+        });
+      }
+    });
+  }
+
+  return cues.sort((a, b) => a.time_seconds - b.time_seconds);
+}
+
 export default function ClipEditorPage() {
   const params = useParams();
   const router = useRouter();
@@ -84,6 +199,8 @@ export default function ClipEditorPage() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const bgmAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const activeSfxAudiosRef = useRef<Set<HTMLAudioElement>>(new Set());
+  const triggeredCuesRef = useRef<Set<string>>(new Set());
   const sfxTrackRef = useRef<HTMLDivElement | null>(null);
   const lastTimeRef = useRef<number>(0);
 
@@ -123,6 +240,8 @@ export default function ClipEditorPage() {
   const [sfxCues, setSfxCues] = useState<SfxCueState[]>([]);
   const [selectedCueId, setSelectedCueId] = useState<string | null>(null);
   const [draggingCueId, setDraggingCueId] = useState<string | null>(null);
+  const [playingPreviewKey, setPlayingPreviewKey] = useState<string | null>(null);
+  const [enhanceNotice, setEnhanceNotice] = useState("");
 
   const [rendering, setRendering] = useState(false);
   const [error, setError] = useState("");
@@ -139,7 +258,9 @@ export default function ClipEditorPage() {
       .then(([cData, aData]) => {
         setClip(cData);
         setDuration(Number(cData.duration_seconds || 15));
-        setSubText(cData.reasoning || cData.title || "Your custom subtitle text");
+        setSubText(
+          cData.transcript_text || cData.reasoning || cData.title || "Your custom subtitle text"
+        );
         setAssets(aData);
         const defBgm = pickDefaultBgm(cData, aData.music);
         if (defBgm) setSelectedBgm(defBgm);
@@ -198,18 +319,67 @@ export default function ClipEditorPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [selectedCueId]);
 
+  const stopAllSfx = () => {
+    activeSfxAudiosRef.current.forEach((a) => {
+      a.pause();
+      a.currentTime = 0;
+    });
+    activeSfxAudiosRef.current.clear();
+  };
+
+  const stopPreviewAudio = () => {
+    const p = previewAudioRef.current;
+    if (p) {
+      p.pause();
+      p.currentTime = 0;
+    }
+    setPlayingPreviewKey(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      stopAllSfx();
+      stopPreviewAudio();
+      bgmAudioRef.current?.pause();
+    };
+  }, []);
+
   const autoEnhance = () => {
     applyPreset("vibrant");
     setSharpness(0.3);
     setSubEnabled(true);
     setSubAnimation("karaoke");
+    if (clip?.transcript_text && !subText.trim()) {
+      setSubText(clip.transcript_text);
+    }
     if (!selectedBgm && assets?.music.length) {
       setSelectedBgm(pickDefaultBgm(clip, assets.music));
     }
     setBgmVolume(0.24);
+
+    const transcriptSource =
+      clip?.transcript_text || subText || clip?.reasoning || clip?.title || "";
+    const generatedCues = generateTranscriptSfxCues(
+      transcriptSource,
+      duration,
+      assets?.sfx || []
+    );
+    if (generatedCues.length > 0) {
+      setSfxCues(generatedCues);
+      setSelectedCueId(generatedCues[0].id);
+      triggeredCuesRef.current.clear();
+      setEnhanceNotice(
+        `Auto-Enhanced: added ${generatedCues.length} transcript-synced SFX + vibrant grade + karaoke captions`
+      );
+    } else {
+      setEnhanceNotice("Auto-Enhanced: vibrant grade + karaoke captions applied (upload SFX to add cues)");
+    }
   };
 
   const resetAll = () => {
+    stopAllSfx();
+    stopPreviewAudio();
+    triggeredCuesRef.current.clear();
     applyPreset("original");
     setSharpness(0);
     setSubEnabled(true);
@@ -220,26 +390,55 @@ export default function ClipEditorPage() {
     setSfxCues([]);
     setSelectedCueId(null);
     setRenderedId(null);
+    setEnhanceNotice("");
   };
 
   const togglePlayPause = () => {
     const v = videoRef.current;
     if (!v) return;
-    if (v.paused) v.play().catch(() => {});
-    else v.pause();
+    if (v.paused) {
+      stopPreviewAudio();
+      v.play().catch(() => {});
+    } else {
+      v.pause();
+    }
   };
 
   const seekTo = (t: number) => {
     const clamped = Math.max(0, Math.min(duration, t));
+    stopAllSfx();
+    triggeredCuesRef.current.clear();
+    lastTimeRef.current = clamped;
     if (videoRef.current) videoRef.current.currentTime = clamped;
     setCurrentTime(clamped);
   };
 
   const previewAudio = (asset: AudioAsset) => {
-    if (!previewAudioRef.current) return;
-    previewAudioRef.current.src = mediaUrl(asset.url);
-    previewAudioRef.current.currentTime = 0;
-    previewAudioRef.current.play().catch(() => {});
+    const p = previewAudioRef.current;
+    if (!p) return;
+    const key = `${asset.source}:${asset.filename}`;
+    if (playingPreviewKey === key && !p.paused) {
+      stopPreviewAudio();
+      return;
+    }
+
+    // Prevent overlapping playback: pause video, BGM, and any active SFX
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
+    }
+    bgmAudioRef.current?.pause();
+    stopAllSfx();
+
+    p.pause();
+    p.src = mediaUrl(asset.url);
+    p.load();
+    p.currentTime = 0;
+    p.volume = asset.kind === "music" ? Math.max(0.35, bgmVolume) : 0.85;
+    setPlayingPreviewKey(key);
+    p.play().catch((err) => {
+      setPlayingPreviewKey(null);
+      setError(err?.message || "Unable to play audio preview");
+    });
   };
 
   const uploadAudio = async (kind: "sfx" | "music", file: File) => {
@@ -306,12 +505,32 @@ export default function ClipEditorPage() {
     const now = vid.currentTime;
     const prev = lastTimeRef.current;
     setCurrentTime(now);
+
+    // Handle natural loop/restart
+    if (now < prev - 0.5) {
+      triggeredCuesRef.current.clear();
+      stopAllSfx();
+    }
+
     if (!vid.paused && !renderedId && now >= prev && now - prev < 0.6) {
       for (const cue of sfxCues) {
-        if (cue.time_seconds >= prev && cue.time_seconds < now) {
-          const audio = new Audio(mediaUrl(`/api/editor/assets/sfx/${cue.source}/${cue.filename}`));
+        if (
+          !triggeredCuesRef.current.has(cue.id) &&
+          cue.time_seconds >= prev &&
+          cue.time_seconds <= now + 0.05
+        ) {
+          triggeredCuesRef.current.add(cue.id);
+          const audio = new Audio(
+            mediaUrl(`/api/editor/assets/sfx/${cue.source}/${cue.filename}`)
+          );
           audio.volume = Math.min(1, cue.volume);
-          audio.play().catch(() => {});
+          activeSfxAudiosRef.current.add(audio);
+          audio.addEventListener("ended", () => {
+            activeSfxAudiosRef.current.delete(audio);
+          });
+          audio.play().catch(() => {
+            activeSfxAudiosRef.current.delete(audio);
+          });
         }
       }
     }
@@ -418,8 +637,26 @@ export default function ClipEditorPage() {
 
   return (
     <div className="space-y-4">
-      <audio ref={previewAudioRef} className="hidden" />
+      <audio
+        ref={previewAudioRef}
+        className="hidden"
+        onEnded={() => setPlayingPreviewKey(null)}
+        onError={() => setPlayingPreviewKey(null)}
+      />
       <audio ref={bgmAudioRef} loop className="hidden" />
+
+      {enhanceNotice && (
+        <div className="px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 flex items-center justify-between gap-3">
+          <span>{enhanceNotice}</span>
+          <button
+            type="button"
+            onClick={() => setEnhanceNotice("")}
+            className="text-amber-300/80 hover:text-amber-100 text-[11px]"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* TOP STUDIO HEADER */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-[#171717] border border-[#292929] rounded-2xl px-4 py-3">
@@ -795,9 +1032,22 @@ export default function ClipEditorPage() {
                         <button
                           type="button"
                           onClick={() => previewAudio(s)}
-                          className="p-1.5 rounded-lg bg-[#171717] hover:bg-[#292929] text-[#F5F5F5]"
+                          aria-label={
+                            playingPreviewKey === `${s.source}:${s.filename}`
+                              ? `Pause ${s.label}`
+                              : `Play ${s.label}`
+                          }
+                          className={`p-1.5 rounded-lg transition ${
+                            playingPreviewKey === `${s.source}:${s.filename}`
+                              ? "bg-violet-600 text-white"
+                              : "bg-[#171717] hover:bg-[#292929] text-[#F5F5F5]"
+                          }`}
                         >
-                          <Play className="w-3 h-3" />
+                          {playingPreviewKey === `${s.source}:${s.filename}` ? (
+                            <Pause className="w-3 h-3" />
+                          ) : (
+                            <Play className="w-3 h-3" />
+                          )}
                         </button>
                         <button
                           type="button"
@@ -927,9 +1177,22 @@ export default function ClipEditorPage() {
                         <button
                           type="button"
                           onClick={() => previewAudio(m)}
-                          className="p-1.5 rounded-lg bg-[#171717] hover:bg-[#292929] text-[#F5F5F5]"
+                          aria-label={
+                            playingPreviewKey === `${m.source}:${m.filename}`
+                              ? `Pause ${m.label}`
+                              : `Play ${m.label}`
+                          }
+                          className={`p-1.5 rounded-lg transition ${
+                            playingPreviewKey === `${m.source}:${m.filename}`
+                              ? "bg-violet-600 text-white"
+                              : "bg-[#171717] hover:bg-[#292929] text-[#F5F5F5]"
+                          }`}
                         >
-                          <Play className="w-3 h-3" />
+                          {playingPreviewKey === `${m.source}:${m.filename}` ? (
+                            <Pause className="w-3 h-3" />
+                          ) : (
+                            <Play className="w-3 h-3" />
+                          )}
                         </button>
                       </div>
                     );
@@ -953,21 +1216,37 @@ export default function ClipEditorPage() {
                 }}
                 onPlay={() => {
                   setIsPlaying(true);
+                  stopPreviewAudio();
                   if (!renderedId && selectedBgm && bgmAudioRef.current) {
+                    const bgmDur = Number.isFinite(bgmAudioRef.current.duration) && bgmAudioRef.current.duration > 0
+                      ? bgmAudioRef.current.duration
+                      : 60;
                     bgmAudioRef.current.currentTime =
-                      (videoRef.current?.currentTime || 0) % (bgmAudioRef.current.duration || 60);
+                      (videoRef.current?.currentTime || 0) % bgmDur;
                     bgmAudioRef.current.play().catch(() => {});
                   }
                 }}
                 onPause={() => {
                   setIsPlaying(false);
                   bgmAudioRef.current?.pause();
+                  stopAllSfx();
+                }}
+                onEnded={() => {
+                  setIsPlaying(false);
+                  bgmAudioRef.current?.pause();
+                  stopAllSfx();
+                  triggeredCuesRef.current.clear();
                 }}
                 onSeeked={(e) => {
                   lastTimeRef.current = e.currentTarget.currentTime;
+                  triggeredCuesRef.current.clear();
+                  stopAllSfx();
                   if (bgmAudioRef.current) {
+                    const bgmDur = Number.isFinite(bgmAudioRef.current.duration) && bgmAudioRef.current.duration > 0
+                      ? bgmAudioRef.current.duration
+                      : 60;
                     bgmAudioRef.current.currentTime =
-                      e.currentTarget.currentTime % (bgmAudioRef.current.duration || 60);
+                      e.currentTarget.currentTime % bgmDur;
                   }
                 }}
                 onTimeUpdate={handleVideoTimeUpdate}
