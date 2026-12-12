@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
 
+from .live_and_large import probe_video_info
+
 logger = logging.getLogger(__name__)
 
 FONTS_DIR = Path(__file__).resolve().parent / "fonts"
@@ -27,6 +29,14 @@ class SfxCue:
     path: Path
     time_seconds: float
     volume: float = 0.85
+
+
+@dataclass
+class VisualCue:
+    path: Path
+    start_seconds: float
+    end_seconds: float
+    opacity: float = 0.95
 
 
 @dataclass
@@ -55,6 +65,7 @@ class EditorRenderOptions:
     bgm_path: Optional[Path] = None
     bgm_volume: float = 0.22      # 0.0 to 1.0
     sfx_cues: List[SfxCue] = field(default_factory=list)
+    visual_cues: List[VisualCue] = field(default_factory=list)
     subtitles: SubtitleStyleOptions = field(default_factory=SubtitleStyleOptions)
 
 
@@ -164,28 +175,65 @@ def render_edited_clip(
             sfx_indices.append((input_idx, cue))
             input_idx += 1
 
-    # Video filter chain
-    vf_parts = [
+    visual_indices: list[tuple[int, VisualCue]] = []
+    for vc in opts.visual_cues:
+        if vc.path.is_file():
+            s_t = max(0.0, vc.start_seconds)
+            cmd.extend(["-itsoffset", f"{s_t:.3f}", "-i", str(vc.path)])
+            visual_indices.append((input_idx, vc))
+            input_idx += 1
+
+    # Video base grade chain
+    base_parts = [
         f"eq=brightness={opts.brightness:.3f}:contrast={opts.contrast:.3f}:saturation={opts.saturation:.3f}"
     ]
     if abs(opts.warmth) > 0.01:
         r_shift = opts.warmth
         b_shift = -opts.warmth
-        vf_parts.append(f"colorbalance=rs={r_shift:.3f}:bs={b_shift:.3f}:rm={r_shift*0.6:.3f}:bm={b_shift*0.6:.3f}")
+        base_parts.append(f"colorbalance=rs={r_shift:.3f}:bs={b_shift:.3f}:rm={r_shift*0.6:.3f}:bm={b_shift*0.6:.3f}")
     if opts.sharpness > 0.05:
-        vf_parts.append(f"unsharp=5:5:{opts.sharpness:.2f}:5:5:0.0")
+        base_parts.append(f"unsharp=5:5:{opts.sharpness:.2f}:5:5:0.0")
     if opts.vignette:
-        vf_parts.append("vignette=PI/4")
+        base_parts.append("vignette=PI/4")
 
     ass_tmp: Optional[Path] = None
+    sub_filter = ""
     if opts.subtitles.enabled and opts.subtitles.text.strip():
         ass_tmp = output_path.with_suffix(".ass")
         _build_custom_ass(opts.subtitles, max(1.0, duration_seconds), ass_tmp)
         escaped_ass = str(ass_tmp).replace("\\", "/").replace(":", "\\:")
         escaped_fonts = str(FONTS_DIR).replace("\\", "/").replace(":", "\\:")
-        vf_parts.append(f"subtitles='{escaped_ass}':fontsdir='{escaped_fonts}'")
+        sub_filter = f"subtitles='{escaped_ass}':fontsdir='{escaped_fonts}'"
 
-    vf_chain = ",".join(vf_parts)
+    vf_filters: list[str] = []
+    if visual_indices:
+        v_info = probe_video_info(source_path)
+        vid_w = v_info.width if v_info.width > 0 else 1080
+        vid_h = v_info.height if v_info.height > 0 else 1920
+        vf_filters.append(f"[0:v]{','.join(base_parts)}[v_cur0]")
+        cur_lbl = "[v_cur0]"
+        for pos, (v_idx, vc) in enumerate(visual_indices):
+            s_t = max(0.0, vc.start_seconds)
+            e_t = max(s_t + 0.2, vc.end_seconds)
+            ov_lbl = f"[ov_{pos}]"
+            next_lbl = f"[v_cur{pos + 1}]"
+            vf_filters.append(
+                f"[{v_idx}:v]format=rgba,scale={vid_w}:{vid_h}:flags=lanczos{ov_lbl}"
+            )
+            vf_filters.append(
+                f"{cur_lbl}{ov_lbl}overlay=0:0:enable='between(t,{s_t:.3f},{e_t:.3f})':eof_action=pass{next_lbl}"
+            )
+            cur_lbl = next_lbl
+        if sub_filter:
+            vf_filters.append(f"{cur_lbl}{sub_filter}[v_out]")
+        else:
+            vf_filters.append(f"{cur_lbl}null[v_out]")
+        vf_chain_complex = ";".join(vf_filters)
+    else:
+        all_parts = list(base_parts)
+        if sub_filter:
+            all_parts.append(sub_filter)
+        vf_chain_complex = f"[0:v]{','.join(all_parts)}[v_out]"
 
     # Audio filter_complex
     has_orig_audio = _has_audio_stream(source_path)
@@ -207,13 +255,13 @@ def render_edited_clip(
     if len(audio_labels) > 1:
         joined = "".join(audio_labels)
         af_parts.append(f"{joined}amix=inputs={len(audio_labels)}:duration=first:dropout_transition=2:normalize=0[a_out]")
-        filter_complex = f"[0:v]{vf_chain}[v_out];" + ";".join(af_parts)
+        filter_complex = vf_chain_complex + ";" + ";".join(af_parts)
         cmd.extend(["-filter_complex", filter_complex, "-map", "[v_out]", "-map", "[a_out]"])
     elif len(audio_labels) == 1:
-        filter_complex = f"[0:v]{vf_chain}[v_out];" + ";".join(af_parts)
+        filter_complex = vf_chain_complex + ";" + ";".join(af_parts)
         cmd.extend(["-filter_complex", filter_complex, "-map", "[v_out]", "-map", audio_labels[0]])
     else:
-        cmd.extend(["-vf", vf_chain])
+        cmd.extend(["-filter_complex", vf_chain_complex, "-map", "[v_out]"])
 
     cmd.extend([
         "-t", f"{max(1.0, duration_seconds):.3f}",

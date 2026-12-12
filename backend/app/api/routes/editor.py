@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...config import get_settings
 from ...database import get_db
-from ...models import Clip, User
+from ...models import Clip, SourceVideo, User
 from ...security import get_current_user
 from ...video.editor_render import (
     FILTER_PRESETS,
@@ -23,9 +23,15 @@ from ...video.editor_render import (
     EditorRenderOptions,
     SfxCue,
     SubtitleStyleOptions,
+    VisualCue,
     render_edited_clip,
 )
 from ...video.live_and_large import probe_video_info
+from ...video.motion_fx import STYLE_THEMES
+from ...video.pipeline.alignment import align_narration
+from ...video.pipeline.qa import evaluate_timeline_and_render
+from ...video.pipeline.scene_planner import plan_semantic_scenes
+from ...video.pipeline.timeline import build_synchronized_timeline
 from ...workers.clip_worker import _make_thumbnail
 
 router = APIRouter(prefix="/api/editor", tags=["editor"])
@@ -39,6 +45,18 @@ class SfxCueIn(BaseModel):
     filename: str
     time_seconds: float = Field(ge=0.0)
     volume: float = Field(default=0.85, ge=0.0, le=2.0)
+
+
+class VisualCueIn(BaseModel):
+    filename: str
+    start_seconds: float = Field(ge=0.0)
+    end_seconds: float = Field(ge=0.1)
+    opacity: float = Field(default=0.95, ge=0.1, le=1.0)
+
+
+class AutoEnhanceRequest(BaseModel):
+    style: str = "spiral"
+    transcript: Optional[str] = None
 
 
 class SubtitleIn(BaseModel):
@@ -67,6 +85,7 @@ class EditorRenderRequest(BaseModel):
     bgm_filename: Optional[str] = None
     bgm_volume: float = Field(default=0.22, ge=0.0, le=1.0)
     sfx_cues: List[SfxCueIn] = Field(default_factory=list)
+    visual_cues: List[VisualCueIn] = Field(default_factory=list)
     subtitles: SubtitleIn = Field(default_factory=SubtitleIn)
 
 
@@ -168,6 +187,171 @@ async def upload_custom_audio(
     }
 
 
+@router.get("/assets/generated/{filename}")
+async def stream_generated_motion(
+    filename: str,
+    current_user: User = Depends(get_current_user),
+):
+    safe_name = Path(filename).name
+    gen_dir = (_user_fx_dir(current_user.id) / "generated").resolve()
+    target = (gen_dir / safe_name).resolve()
+    if not target.is_file() or gen_dir not in target.parents:
+        raise HTTPException(status_code=404, detail="Generated motion asset not found")
+    media_type = "image/png" if target.suffix.lower() == ".png" else "video/quicktime"
+    return FileResponse(target, media_type=media_type)
+
+
+@router.post("/auto-enhance/{clip_id}")
+async def auto_enhance_clip(
+    clip_id: str,
+    payload: AutoEnhanceRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    clip = (
+        await db.execute(
+            select(Clip).where(Clip.id == clip_id, Clip.user_id == current_user.id)
+        )
+    ).scalar_one_or_none()
+    if not clip or not Path(clip.file_path).is_file():
+        raise HTTPException(status_code=404, detail="Clip not found")
+
+    style_key = payload.style.lower().strip()
+    if style_key not in STYLE_THEMES:
+        style_key = "spiral"
+    theme = STYLE_THEMES[style_key]
+
+    duration = clip.duration_seconds
+    if duration <= 0:
+        duration = probe_video_info(Path(clip.file_path)).duration_seconds or 15.0
+
+    transcript = (
+        (payload.transcript or "").strip()
+        or (clip.transcript_text or "").strip()
+        or (clip.reasoning or "").strip()
+        or (clip.title or "").strip()
+    )
+
+    gen_dir = _user_fx_dir(current_user.id) / "generated"
+    src_video = (
+        await db.execute(
+            select(SourceVideo).where(SourceVideo.project_id == clip.project_id)
+        )
+    ).scalar_one_or_none()
+    cache_path = (
+        Path(src_video.transcript_cache_path)
+        if src_video and src_video.transcript_cache_path
+        else None
+    )
+
+    aligned = await asyncio.to_thread(
+        align_narration,
+        Path(clip.file_path),
+        transcript,
+        duration,
+        cache_path,
+        clip.start_time,
+        clip.end_time,
+    )
+    plan = await plan_semantic_scenes(aligned, style_key)
+    timeline = await asyncio.to_thread(
+        build_synchronized_timeline,
+        aligned,
+        plan,
+        style_key,
+        gen_dir,
+    )
+    qa_report = await asyncio.to_thread(
+        evaluate_timeline_and_render, timeline, None, gen_dir
+    )
+
+    # Match each visual beat to a real SFX file at the exact beat timestamp (-8 dB = 0.40)
+    bundled_sfx = _list_audio_items(_bundled_fx_dir() / "sfx", "sfx", "bundled")
+    user_sfx = _list_audio_items(_user_fx_dir(current_user.id) / "sfx", "sfx", "user")
+    all_sfx = bundled_sfx + user_sfx
+
+    def _pick_sfx(kind_key: str) -> Optional[dict]:
+        patterns = {
+            "whoosh": ["whoosh", "swoosh", "transition"],
+            "boom": ["boom", "impact", "vine"],
+            "pop": ["pop", "ui", "shutter"],
+            "ding": ["ding", "alert", "bell"],
+            "riser": ["riser", "tension"],
+            "success": ["success", "chime", "yay"],
+        }.get(kind_key, [kind_key])
+        for pat in patterns:
+            for item in all_sfx:
+                if pat in item["filename"].lower() or pat in item["label"].lower():
+                    return item
+        return all_sfx[0] if all_sfx else None
+
+    synced_sfx = []
+    for sc in timeline.scenes:
+        matched = _pick_sfx(sc.sfx_kind)
+        if matched:
+            synced_sfx.append(
+                {
+                    "id": uuid.uuid4().hex,
+                    "filename": matched["filename"],
+                    "label": matched["label"],
+                    "source": matched["source"],
+                    "time_seconds": sc.start_seconds,
+                    "volume": 0.40,
+                }
+            )
+        if sc.motion_preset == "search_click":
+            click_sfx = _pick_sfx("pop")
+            if click_sfx:
+                click_t = round(sc.start_seconds + 0.62 * max(1.0, sc.end_seconds - sc.start_seconds), 2)
+                synced_sfx.append(
+                    {
+                        "id": uuid.uuid4().hex,
+                        "filename": click_sfx["filename"],
+                        "label": click_sfx["label"],
+                        "source": click_sfx["source"],
+                        "time_seconds": click_t,
+                        "volume": 0.40,
+                    }
+                )
+
+    preset_name = str(theme["filter_preset"])
+    preset_values = FILTER_PRESETS.get(preset_name, FILTER_PRESETS["original"])
+
+    return {
+        "style": style_key,
+        "label": theme["label"],
+        "preset": preset_name,
+        "preset_values": preset_values,
+        "subtitles": {
+            "enabled": False,
+            "text": aligned.full_text or transcript,
+            "text_color": theme["sub_color"],
+            "highlight_color": theme["sub_highlight"],
+            "font_name": theme["sub_font"],
+            "animation": theme["sub_animation"],
+        },
+        "sfx_cues": synced_sfx,
+        "visual_cues": [
+            {
+                "id": sc.scene_id,
+                "kind": sc.motion_preset,
+                "label": sc.label,
+                "filename": sc.asset_filename,
+                "url": f"/api/editor/assets/generated/{sc.asset_filename}",
+                "preview_url": f"/api/editor/assets/generated/{sc.preview_filename}",
+                "start_seconds": sc.start_seconds,
+                "end_seconds": sc.end_seconds,
+                "opacity": 0.96,
+                "visual_category": sc.visual_category,
+                "relevance_score": sc.relevance_score,
+            }
+            for sc in timeline.scenes
+        ],
+        "timeline": timeline.to_dict(),
+        "qa_report": qa_report.to_dict(),
+    }
+
+
 @router.post("/render/{clip_id}")
 async def render_clip_edits(
     clip_id: str,
@@ -194,6 +378,21 @@ async def render_clip_edits(
         p = _resolve_audio_path(current_user.id, "sfx", cue.source, cue.filename)
         sfx_cues.append(SfxCue(path=p, time_seconds=cue.time_seconds, volume=cue.volume))
 
+    gen_dir = (_user_fx_dir(current_user.id) / "generated").resolve()
+    visual_cues: list[VisualCue] = []
+    for vc in payload.visual_cues:
+        safe_name = Path(vc.filename).name
+        vp = (gen_dir / safe_name).resolve()
+        if vp.is_file() and gen_dir in vp.parents:
+            visual_cues.append(
+                VisualCue(
+                    path=vp,
+                    start_seconds=vc.start_seconds,
+                    end_seconds=vc.end_seconds,
+                    opacity=vc.opacity,
+                )
+            )
+
     user_dir = get_settings().user_storage_dir(current_user.id)
     out_dir = user_dir / "clips" / clip.project_id
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -217,6 +416,7 @@ async def render_clip_edits(
         bgm_path=bgm_path,
         bgm_volume=payload.bgm_volume,
         sfx_cues=sfx_cues,
+        visual_cues=visual_cues,
         subtitles=SubtitleStyleOptions(
             enabled=payload.subtitles.enabled,
             text=sub_text,

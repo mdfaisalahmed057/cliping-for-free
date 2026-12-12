@@ -59,6 +59,29 @@ interface SfxCueState {
   volume: number;
 }
 
+interface VisualCueState {
+  id: string;
+  kind: string;
+  label: string;
+  filename: string;
+  url: string;
+  preview_url?: string;
+  start_seconds: number;
+  end_seconds: number;
+  opacity: number;
+}
+
+const ENHANCE_STYLES = [
+  { id: "spiral", label: "Spiral" },
+  { id: "layercut", label: "Layercut" },
+  { id: "billboard", label: "Billboard" },
+  { id: "eclipse", label: "Eclipse" },
+  { id: "aurora", label: "Aurora" },
+  { id: "explainer", label: "Explainer" },
+  { id: "retro", label: "Retro" },
+  { id: "wine", label: "Wine" },
+] as const;
+
 function pickDefaultBgm(clip: any, musicList: AudioAsset[]): AudioAsset | null {
   if (!musicList.length) return null;
   const text = `${clip?.title || ""} ${clip?.hook_title || ""}`.toLowerCase();
@@ -131,26 +154,20 @@ function generateTranscriptSfxCues(
     if (approxTime - lastTime < minGap) return;
 
     let chosen: AudioAsset | null = null;
-    let vol = 0.78;
+    const vol = 0.4;
 
     if (idx === 0 || /\b(secret|crazy|insane|never|stop|wait|listen|warning|shocking)\b/.test(lower)) {
       chosen = findSfx(["impact", "boom", "riser"], 0);
-      vol = 0.85;
     } else if (/\?|\b(why|how|truth|actually|realize|key|important|remember)\b/.test(lower)) {
       chosen = findSfx(["ding", "alert", "chime"], 1);
-      vol = 0.75;
     } else if (/\b(but|however|then|next|suddenly|meanwhile|finally|now)\b/.test(lower)) {
       chosen = findSfx(["whoosh", "transition", "swoosh"], 2);
-      vol = 0.8;
     } else if (/\d+|%|\b(percent|million|billion|ai|code|fast|quick|hack|tool)\b/.test(lower)) {
       chosen = findSfx(["zap", "glitch", "pop", "ui"], 3);
-      vol = 0.72;
     } else if (/\b(win|best|success|growth|amazing|easy|done|result|ship)\b/.test(lower)) {
       chosen = findSfx(["success", "chime", "ding"], 4);
-      vol = 0.78;
     } else if (idx === segments.length - 1 || cues.length === 0) {
       chosen = findSfx(["pop", "shutter", "whoosh"], cues.length);
-      vol = 0.7;
     }
 
     if (chosen) {
@@ -238,6 +255,9 @@ export default function ClipEditorPage() {
   const [sfxSearch, setSfxSearch] = useState("");
   const [sfxCategory, setSfxCategory] = useState("all");
   const [sfxCues, setSfxCues] = useState<SfxCueState[]>([]);
+  const [visualCues, setVisualCues] = useState<VisualCueState[]>([]);
+  const [enhanceStyle, setEnhanceStyle] = useState<string>("spiral");
+  const [enhancing, setEnhancing] = useState(false);
   const [selectedCueId, setSelectedCueId] = useState<string | null>(null);
   const [draggingCueId, setDraggingCueId] = useState<string | null>(null);
   const [playingPreviewKey, setPlayingPreviewKey] = useState<string | null>(null);
@@ -344,35 +364,75 @@ export default function ClipEditorPage() {
     };
   }, []);
 
-  const autoEnhance = () => {
-    applyPreset("vibrant");
-    setSharpness(0.3);
-    setSubEnabled(true);
-    setSubAnimation("karaoke");
-    if (clip?.transcript_text && !subText.trim()) {
-      setSubText(clip.transcript_text);
-    }
-    if (!selectedBgm && assets?.music.length) {
-      setSelectedBgm(pickDefaultBgm(clip, assets.music));
-    }
-    setBgmVolume(0.24);
+  const autoEnhance = async () => {
+    setError("");
+    setEnhancing(true);
+    try {
+      const transcriptSource =
+        clip?.transcript_text || subText || clip?.reasoning || clip?.title || "";
 
-    const transcriptSource =
-      clip?.transcript_text || subText || clip?.reasoning || clip?.title || "";
-    const generatedCues = generateTranscriptSfxCues(
-      transcriptSource,
-      duration,
-      assets?.sfx || []
-    );
-    if (generatedCues.length > 0) {
-      setSfxCues(generatedCues);
-      setSelectedCueId(generatedCues[0].id);
-      triggeredCuesRef.current.clear();
+      const res = await apiFetch<{
+        style: string;
+        label: string;
+        preset: string;
+        preset_values: FilterPreset;
+        subtitles: {
+          enabled: boolean;
+          text: string;
+          text_color: string;
+          highlight_color: string;
+          font_name: string;
+          animation: "pop" | "karaoke" | "fade" | "slide_up" | "none";
+        };
+        sfx_cues?: SfxCueState[];
+        visual_cues: VisualCueState[];
+      }>(`/api/editor/auto-enhance/${clipId}`, {
+        method: "POST",
+        body: JSON.stringify({
+          style: enhanceStyle,
+          transcript: transcriptSource,
+        }),
+      });
+
+      setPreset(res.preset);
+      setBrightness(res.preset_values.brightness);
+      setContrast(res.preset_values.contrast);
+      setSaturation(res.preset_values.saturation);
+      setVignette(res.preset_values.vignette);
+      setWarmth(res.preset_values.warmth);
+      setSharpness(0.3);
+
+      setSubEnabled(res.subtitles.enabled);
+      if (res.subtitles.text) setSubText(res.subtitles.text);
+      setSubColor(res.subtitles.text_color);
+      setSubHighlight(res.subtitles.highlight_color);
+      setSubFont(res.subtitles.font_name);
+      setSubAnimation(res.subtitles.animation);
+
+      setVisualCues(res.visual_cues || []);
+
+      if (!selectedBgm && assets?.music.length) {
+        setSelectedBgm(pickDefaultBgm(clip, assets.music));
+      }
+      setBgmVolume(0.24);
+
+      const syncedSfx =
+        res.sfx_cues && res.sfx_cues.length > 0
+          ? res.sfx_cues
+          : generateTranscriptSfxCues(transcriptSource, duration, assets?.sfx || []);
+      if (syncedSfx.length > 0) {
+        setSfxCues(syncedSfx);
+        setSelectedCueId(syncedSfx[0].id);
+        triggeredCuesRef.current.clear();
+      }
+
       setEnhanceNotice(
-        `Auto-Enhanced: added ${generatedCues.length} transcript-synced SFX + vibrant grade + karaoke captions`
+        `${res.label} Auto-Enhance: ${res.visual_cues.length} motion FX synced with ${syncedSfx.length} SFX`
       );
-    } else {
-      setEnhanceNotice("Auto-Enhanced: vibrant grade + karaoke captions applied (upload SFX to add cues)");
+    } catch (err: any) {
+      setError(err?.message || "Auto-Enhance failed");
+    } finally {
+      setEnhancing(false);
     }
   };
 
@@ -388,6 +448,7 @@ export default function ClipEditorPage() {
     setSelectedBgm(pickDefaultBgm(clip, assets?.music || []));
     setBgmVolume(0.25);
     setSfxCues([]);
+    setVisualCues([]);
     setSelectedCueId(null);
     setRenderedId(null);
     setEnhanceNotice("");
@@ -603,6 +664,12 @@ export default function ClipEditorPage() {
             time_seconds: c.time_seconds,
             volume: c.volume,
           })),
+          visual_cues: visualCues.map((vc) => ({
+            filename: vc.filename,
+            start_seconds: vc.start_seconds,
+            end_seconds: vc.end_seconds,
+            opacity: vc.opacity,
+          })),
           subtitles: {
             enabled: subEnabled,
             text: subText,
@@ -677,14 +744,36 @@ export default function ClipEditorPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={enhanceStyle}
+            onChange={(e) => setEnhanceStyle(e.target.value)}
+            aria-label="Auto-Enhance Style"
+            className="px-2.5 py-2 rounded-xl bg-[#202020] border border-[#292929] text-xs font-medium text-[#F5F5F5] focus:outline-none focus:border-emerald-500"
+          >
+            {ENHANCE_STYLES.map((st) => (
+              <option key={st.id} value={st.id}>
+                Style: {st.label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={autoEnhance}
-            className="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-medium text-amber-300 flex items-center gap-1.5"
+            disabled={enhancing}
+            className="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-xs font-medium text-emerald-300 flex items-center gap-1.5 disabled:opacity-50"
           >
-            <Wand2 className="w-3.5 h-3.5" />
-            Auto-Enhance
+            {enhancing ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Enhancing...
+              </>
+            ) : (
+              <>
+                <Wand2 className="w-3.5 h-3.5" />
+                Auto-Enhance
+              </>
+            )}
           </button>
           <button
             type="button"
@@ -1263,6 +1352,36 @@ export default function ClipEditorPage() {
                 }}
               />
             )}
+            {!renderedId &&
+              visualCues
+                .filter((vc) => currentTime >= vc.start_seconds && currentTime <= vc.end_seconds)
+                .map((vc) => {
+                  const isFull =
+                    vc.kind === "fluted_steps" ||
+                    vc.kind === "search_click" ||
+                    vc.kind === "diagram_reveal" ||
+                    vc.kind === "stat_counter";
+                  return (
+                    <div
+                      key={vc.id}
+                      className={`pointer-events-none absolute flex animate-sub-slide ${
+                        isFull ? "inset-0" : "top-3 left-3"
+                      }`}
+                    >
+                      {vc.preview_url && (
+                        <img
+                          src={mediaUrl(vc.preview_url)}
+                          alt={vc.label}
+                          className={
+                            isFull
+                              ? "w-full h-full object-cover"
+                              : "w-36 rounded-xl border border-emerald-400/50 shadow-xl"
+                          }
+                        />
+                      )}
+                    </div>
+                  );
+                })}
             {!renderedId && subtitleChunkInfo.words.length > 0 && (
               <div
                 key={subtitleChunkInfo.chunkIdx}
@@ -1381,6 +1500,49 @@ export default function ClipEditorPage() {
             <span className="text-[11px] opacity-80">
               {subEnabled ? `Subtitles: ${subAnimation}` : "Subtitles off"}
             </span>
+          </div>
+        </div>
+
+        {/* Track 1.5: Motion Graphics FX Track */}
+        <div className="flex items-center gap-3">
+          <div className="w-24 text-xs text-[#999999] flex items-center gap-1.5 shrink-0">
+            <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+            Motion FX
+          </div>
+          <div className="flex-1 h-10 rounded-xl bg-[#101010] border border-dashed border-[#333] relative overflow-hidden flex items-center">
+            {visualCues.length === 0 && (
+              <span className="text-[11px] text-[#555] mx-auto pointer-events-none">
+                Click Auto-Enhance to generate style motion graphics
+              </span>
+            )}
+            {visualCues.map((vc) => {
+              const leftPct = Math.min(88, (vc.start_seconds / Math.max(1, duration)) * 100);
+              const widthPct = Math.max(
+                10,
+                Math.min(100 - leftPct, ((vc.end_seconds - vc.start_seconds) / Math.max(1, duration)) * 100)
+              );
+              return (
+                <div
+                  key={vc.id}
+                  onClick={() => seekTo(vc.start_seconds)}
+                  style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                  className="absolute top-1 bottom-1 px-2 rounded-lg text-[11px] font-medium flex items-center justify-between gap-1 cursor-pointer bg-emerald-500/20 text-emerald-200 border border-emerald-500/40 hover:bg-emerald-500/35 transition"
+                >
+                  <span className="truncate">{vc.label}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setVisualCues((prev) => prev.filter((item) => item.id !== vc.id));
+                    }}
+                    aria-label={`Remove ${vc.label}`}
+                    className="text-emerald-300/70 hover:text-red-300 shrink-0"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
 
