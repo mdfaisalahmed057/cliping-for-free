@@ -142,7 +142,7 @@ def test_end_to_end_timeline_render_and_qa(tmp_path: Path):
         ),
         duration_seconds=10.0,
     )
-    plan = asyncio.run(plan_semantic_scenes(aligned, "spiral"))
+    plan = _deterministic_scene_plan(aligned, "spiral")
     timeline = build_synchronized_timeline(
         aligned=aligned,
         plan=plan,

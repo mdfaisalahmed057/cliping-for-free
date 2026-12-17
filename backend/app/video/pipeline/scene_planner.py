@@ -257,9 +257,10 @@ def _deterministic_scene_plan(aligned: AlignedTranscript, style: str) -> Semanti
 async def plan_semantic_scenes(
     aligned: AlignedTranscript,
     style: str = "spiral",
+    use_llm: bool = True,
 ) -> SemanticScenePlan:
     """Plan narration-synced semantic visual beats using LLM (word indices) + deterministic fallback."""
-    if not aligned.words:
+    if not aligned.words or not use_llm:
         return _deterministic_scene_plan(aligned, style)
 
     try:
@@ -287,8 +288,9 @@ async def plan_semantic_scenes(
             f"4. Choose an appropriate `motion_preset` and `sfx_kind`.\n\n"
             f"INDEXED NARRATION:\n{indexed[:4500]}"
         )
+        import asyncio
         agent = Agent(model=model, output_type=SemanticScenePlan)
-        res = await agent.run(prompt)
+        res = await asyncio.wait_for(agent.run(prompt), timeout=20.0)
         if res.output and res.output.beats:
             # Sanitize word indices so they are strictly monotonic and valid
             cleaned: List[SemanticSceneBeat] = []
